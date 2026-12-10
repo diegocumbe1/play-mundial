@@ -5,6 +5,7 @@ import { Search, X } from "lucide-react";
 
 import type { SuperadminTenantMetric } from "@/actions/tenants";
 import { TenantPlanControls } from "@/components/superadmin/tenant-plan-controls";
+import { TenantClubControls } from "@/components/superadmin/tenant-club-controls";
 import { TenantProductosControls } from "@/components/superadmin/tenant-productos-controls";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -200,6 +201,7 @@ export function SuperadminOrganizadoresTable({
                       tenantId={t.id}
                       habilitados={productosPorTenant[t.id] ?? []}
                     />
+                    <TenantClubControls tenant={t} />
                   </TableCell>
                   <TableCell className="text-right">
                     <div>{m.rifasMes}</div>

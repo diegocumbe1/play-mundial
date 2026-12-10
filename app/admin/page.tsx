@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { ArrowRight, Ban, Medal, Settings, Ticket, Trophy, Users } from "lucide-react";
+import { ArrowRight, Ban, Building2, Medal, Settings, Ticket, Trophy, Users } from "lucide-react";
 
 import { cuentaAprobada, esSuperadmin, getMembership, getUser } from "@/lib/auth";
+import { estadoClub } from "@/lib/club";
 import { getProductosHabilitados } from "@/lib/productos";
 import { LogoutButton } from "@/components/admin/logout-button";
 
@@ -20,6 +21,8 @@ export default async function AdminHubPage() {
   const productos = membership ? await getProductosHabilitados(membership.tenant_id) : [];
   const ve = (producto: "rifas" | "torneos") =>
     superadmin || productos.includes(producto);
+  // El Club (Lynko) es de pago mensual: la tarjeta solo aparece con el periodo vigente.
+  const veClub = !!membership && (superadmin || (await estadoClub(membership.tenant_id)).vigente);
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-8">
@@ -78,6 +81,16 @@ export default async function AdminHubPage() {
             icon={<Medal className="size-5" />}
             titulo="Torneos deportivos"
             texto="Crea y administra campeonatos, equipos, inscripciones, fixture, resultados y rentabilidad."
+          />
+        )}
+
+        {/* Club: canchas y reservas traídas de Lynko */}
+        {veClub && (
+          <Modulo
+            href="/admin/club"
+            icon={<Building2 className="size-5" />}
+            titulo="Club · canchas y reservas"
+            texto="Conecta tu agenda de Lynko para traer canchas y reservas sin registrarlas dos veces."
           />
         )}
 
