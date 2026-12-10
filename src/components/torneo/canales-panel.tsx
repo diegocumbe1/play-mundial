@@ -199,6 +199,10 @@ export function CanalesPanel({
               </div>
             );
           }
+          /** El partido cargado sigue por jugarse o en juego (no es uno viejo ya cerrado). */
+          const actualVigente = c.actual?.estado === "programado" || c.actual?.estado === "en_vivo";
+          /** Nada en juego ni por cargar en esta cancha: solo se muestran el aviso y los enlaces. */
+          const terminada = !actualVigente && !c.siguiente && c.pendientes.length === 0;
           return (
             <div key={c.id} className="bg-muted/40 flex flex-col gap-3 rounded-xl p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -220,20 +224,30 @@ export function CanalesPanel({
                 </div>
               )}
 
-              <div className="text-xs">
-                <span className="text-muted-foreground">Ahora: </span>
-                {c.actual ? (
-                  <b>
-                    {c.actual.texto}
-                    {c.actual.estado === "en_vivo" ? " · en vivo" : ""}
-                  </b>
-                ) : (
-                  "sin partido cargado"
-                )}
-                <br />
-                <span className="text-muted-foreground">Sigue: </span>
-                {c.siguiente ?? "no hay más partidos programados"}
-              </div>
+              {terminada ? (
+                <p className="text-muted-foreground rounded-lg border border-dashed p-2.5 text-xs">
+                  No hay partidos pendientes en <b className="text-foreground">{nombreCancha(n)}</b>.
+                </p>
+              ) : (
+                <div className="text-xs">
+                  <span className="text-muted-foreground">{actualVigente ? "Ahora: " : "Último: "}</span>
+                  {c.actual ? (
+                    actualVigente ? (
+                      <b>
+                        {c.actual.texto}
+                        {c.actual.estado === "en_vivo" ? " · en vivo" : ""}
+                      </b>
+                    ) : (
+                      `${c.actual.texto} · finalizado`
+                    )
+                  ) : (
+                    "sin partido cargado"
+                  )}
+                  <br />
+                  <span className="text-muted-foreground">Sigue: </span>
+                  {c.siguiente ?? "no hay más partidos programados"}
+                </div>
+              )}
 
               <div className="flex flex-col gap-1.5">
                 {(
@@ -256,6 +270,7 @@ export function CanalesPanel({
                 ))}
               </div>
 
+              {!terminada && (
               <div className="flex flex-wrap items-center gap-2">
                 {c.actual?.estado === "en_vivo" && (
                   <Button size="sm" variant="outline" disabled={pending} onClick={() => liberar(c)}>
@@ -286,6 +301,7 @@ export function CanalesPanel({
                   </>
                 )}
               </div>
+              )}
             </div>
           );
         })
