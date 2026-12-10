@@ -818,6 +818,7 @@ export type FaseEncuentro =
   /** Torneo consolación: cruces de la zona naranja, semifinales y final (llave aparte). */
   | "consolacion"
   | "consolacion_semifinal"
+  | "consolacion_tercer"
   | "consolacion_final";
 
 export type EstadoEncuentro = "programado" | "en_vivo" | "finalizado" | "wo";

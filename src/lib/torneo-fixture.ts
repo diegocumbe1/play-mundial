@@ -23,11 +23,17 @@ export const ORDEN_FASES: FaseEncuentro[] = [
   "final",
   "consolacion",
   "consolacion_semifinal",
+  "consolacion_tercer",
   "consolacion_final",
 ];
 
 /** Fases del torneo consolación (llave aparte, no afecta tabla ni eliminatorias). */
-export const FASES_CONSOLACION: FaseEncuentro[] = ["consolacion", "consolacion_semifinal", "consolacion_final"];
+export const FASES_CONSOLACION: FaseEncuentro[] = [
+  "consolacion",
+  "consolacion_semifinal",
+  "consolacion_tercer",
+  "consolacion_final",
+];
 
 export function esConsolacion(fase: FaseEncuentro | string): boolean {
   return (FASES_CONSOLACION as string[]).includes(fase);
@@ -48,6 +54,7 @@ export function labelFase(fase: FaseEncuentro): string {
     final: "Final",
     consolacion: "Consolación · cruces",
     consolacion_semifinal: "Consolación · semifinales",
+    consolacion_tercer: "Consolación · tercer puesto",
     consolacion_final: "Consolación · final",
   };
   return mapa[fase];
@@ -783,6 +790,7 @@ export function rondasConsolacion(cruces: number): { fase: FaseEncuentro; orden:
     return [
       { fase: "consolacion_semifinal", orden: 0, origen_a: lugar(1), origen_b: lugar(4) },
       { fase: "consolacion_semifinal", orden: 1, origen_a: lugar(2), origen_b: lugar(3) },
+      { fase: "consolacion_tercer", orden: 0, origen_a: "Perdedor semifinal 1", origen_b: "Perdedor semifinal 2" },
       { fase: "consolacion_final", orden: 0, origen_a: "Ganador semifinal 1", origen_b: "Ganador semifinal 2" },
     ];
   }
@@ -824,8 +832,12 @@ export function sembrarConsolacion(
 }
 
 /**
- * Quién va en cada partido de consolación después de los cruces, según los resultados que hay:
- * semifinales (o final directa) desde la siembra y final desde los ganadores de semifinal.
+ * Quién va en cada partido de consolación según los resultados que hay:
+ * - Con 3 o 4 cruces: semifinales desde la siembra (ganadores y mejor perdedor).
+ * - Con 2 cruces: final directa desde la siembra.
+ * - Si hay semifinales: final con sus ganadores y tercer puesto (si existe) con sus perdedores.
+ *   Si los cruces no alimentan las semifinales (p. ej. un solo cruce suelto), las semifinales
+ *   conservan los equipos que puso el organizador.
  * Lugar sin definir = `null`.
  */
 export function equiposConsolacion(
@@ -837,14 +849,22 @@ export function equiposConsolacion(
   const cupo = cupoSiguienteConsolacion(cruces.length);
   const s = (n: number) => siembra?.[n - 1] ?? null;
   const salida: { fase: FaseEncuentro; orden: number; a: string | null; b: string | null }[] = [];
+  const terminado = (m?: (typeof semis)[number]) => !!m && (m.estado === "finalizado" || m.estado === "wo");
+  const ganador = (m?: (typeof semis)[number]) => (terminado(m) ? m!.ganador_id : null);
+  const perdedor = (m?: (typeof semis)[number]) =>
+    terminado(m) && m!.ganador_id ? (m!.ganador_id === m!.equipo_a_id ? m!.equipo_b_id : m!.equipo_a_id) : null;
   if (cupo === 4) {
     salida.push({ fase: "consolacion_semifinal", orden: 0, a: s(1), b: s(4) });
     salida.push({ fase: "consolacion_semifinal", orden: 1, a: s(2), b: s(3) });
-    const ganador = (m?: (typeof semis)[number]) =>
-      m && (m.estado === "finalizado" || m.estado === "wo") ? m.ganador_id : null;
-    salida.push({ fase: "consolacion_final", orden: 0, a: ganador(semis[0]), b: ganador(semis[1]) });
   } else if (cupo === 2) {
     salida.push({ fase: "consolacion_final", orden: 0, a: s(1), b: s(2) });
+    return salida;
+  }
+  if (semis.length >= 2) {
+    if (todos.some((m) => m.fase === "consolacion_tercer")) {
+      salida.push({ fase: "consolacion_tercer", orden: 0, a: perdedor(semis[0]), b: perdedor(semis[1]) });
+    }
+    salida.push({ fase: "consolacion_final", orden: 0, a: ganador(semis[0]), b: ganador(semis[1]) });
   }
   return salida;
 }
