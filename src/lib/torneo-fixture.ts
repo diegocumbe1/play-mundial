@@ -21,7 +21,22 @@ export const ORDEN_FASES: FaseEncuentro[] = [
   "semifinal",
   "tercer_puesto",
   "final",
+  "consolacion",
+  "consolacion_semifinal",
+  "consolacion_final",
 ];
+
+/** Fases del torneo consolación (llave aparte, no afecta tabla ni eliminatorias). */
+export const FASES_CONSOLACION: FaseEncuentro[] = ["consolacion", "consolacion_semifinal", "consolacion_final"];
+
+export function esConsolacion(fase: FaseEncuentro | string): boolean {
+  return (FASES_CONSOLACION as string[]).includes(fase);
+}
+
+/** Partido de la llave principal (ni grupos ni consolación). */
+export function esLlavePrincipal(fase: FaseEncuentro | string): boolean {
+  return fase !== "grupos" && !esConsolacion(fase);
+}
 
 export function labelFase(fase: FaseEncuentro): string {
   const mapa: Record<FaseEncuentro, string> = {
@@ -31,6 +46,9 @@ export function labelFase(fase: FaseEncuentro): string {
     semifinal: "Semifinales",
     tercer_puesto: "Tercer puesto",
     final: "Final",
+    consolacion: "Consolación · cruces",
+    consolacion_semifinal: "Consolación · semifinales",
+    consolacion_final: "Consolación · final",
   };
   return mapa[fase];
 }
@@ -473,6 +491,8 @@ export function etiquetaLugar(
   }
   const n = e.orden * 2 + (lado === "a" ? 1 : 2);
   if (e.fase === "tercer_puesto") return `Perdedor semifinal ${lado === "a" ? 1 : 2}`;
+  // Consolación: sus lugares llevan el texto en `origen_*` («Mejor perdedor»…); sin él, por definir.
+  if (esConsolacion(e.fase)) return null;
   if (e.fase === "grupos" || e.fase === primeraFase) return null;
   const anterior = FASE_ANTERIOR[e.fase];
   return anterior ? `Ganador ${anterior} ${n}` : null;
@@ -716,4 +736,115 @@ export function destinoEnLlave(
     ganador: sig ? { fase: sig, orden: Math.floor(orden / 2), lado } : null,
     perdedor: fase === "semifinal" ? { fase: "tercer_puesto", orden: 0, lado } : null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Torneo consolación (llave aparte con la zona naranja de la tabla)
+// ---------------------------------------------------------------------------
+/** Ordinal en palabras para las etiquetas de la llave de consolación. */
+const ORDINAL = ["Mejor", "Segundo mejor", "Tercer mejor", "Cuarto mejor"];
+
+/**
+ * Cruces de la primera ronda de consolación entre DOS grupos. Cada lista trae los equipos de la
+ * zona en orden de tabla (p. ej. 5°, 6°, 7°). Nunca se cruzan dos del mismo grupo y el mejor de
+ * cada grupo no enfrenta al peor del otro si hay alternativa:
+ * - 3 por grupo: 5A-6B, 5B-7A, 6A-7B.
+ * - 2 por grupo: 5A-6B, 5B-6A.
+ * - 1 por grupo: 5A-5B.
+ */
+export function crucesConsolacion<T>(grupoA: T[], grupoB: T[]): [T, T][] {
+  const k = Math.min(grupoA.length, grupoB.length);
+  const intercalados: T[] = [];
+  for (let i = 0; i < k; i++) intercalados.push(grupoA[i], grupoB[i]);
+  const cruces: [T, T][] = [];
+  for (let i = 0; i < k; i++) {
+    // Con k impar, i y i+k caen en grupos distintos; con k par se corre uno para no repetir grupo.
+    const j = k % 2 === 1 ? i + k : i + k + (i % 2 === 0 ? 1 : -1);
+    cruces.push([intercalados[i], intercalados[j]]);
+  }
+  return cruces;
+}
+
+/** Cuántos equipos juegan la ronda siguiente a los cruces: la potencia de 2 que alcanza (o 1). */
+export function cupoSiguienteConsolacion(cruces: number): number {
+  if (cruces <= 1) return 1;
+  let p = 2;
+  while (p < cruces) p *= 2;
+  return p;
+}
+
+/** Partidos vacíos que siguen a los cruces, con el texto de cada lugar. */
+export function rondasConsolacion(cruces: number): { fase: FaseEncuentro; orden: number; origen_a: string; origen_b: string }[] {
+  const cupo = cupoSiguienteConsolacion(cruces);
+  // Lugar n (1 = el mejor) de la siembra: primero los ganadores, luego los mejores perdedores.
+  const lugar = (n: number) =>
+    n <= cruces ? `${ORDINAL[n - 1] ?? `${n}.º mejor`} ganador` : `${ORDINAL[n - cruces - 1] ?? `${n - cruces}.º mejor`} perdedor`;
+  if (cupo === 4) {
+    return [
+      { fase: "consolacion_semifinal", orden: 0, origen_a: lugar(1), origen_b: lugar(4) },
+      { fase: "consolacion_semifinal", orden: 1, origen_a: lugar(2), origen_b: lugar(3) },
+      { fase: "consolacion_final", orden: 0, origen_a: "Ganador semifinal 1", origen_b: "Ganador semifinal 2" },
+    ];
+  }
+  if (cupo === 2) {
+    return [{ fase: "consolacion_final", orden: 0, origen_a: lugar(1), origen_b: lugar(2) }];
+  }
+  return [];
+}
+
+/**
+ * Siembra para la ronda siguiente, cuando TODOS los cruces terminaron: ganadores ordenados por los
+ * puntos que hicieron en su partido (luego sets), y después los mejores perdedores por el mismo
+ * criterio, hasta llenar el cupo. `null` si falta algún cruce.
+ */
+export function sembrarConsolacion(
+  cruces: Pick<Encuentro, "orden" | "equipo_a_id" | "equipo_b_id" | "sets" | "estado" | "ganador_id">[],
+): string[] | null {
+  if (cruces.length === 0) return null;
+  if (cruces.some((m) => (m.estado !== "finalizado" && m.estado !== "wo") || !m.equipo_a_id || !m.equipo_b_id)) {
+    return null;
+  }
+  type Lado = { id: string; puntos: number; sets: number; orden: number };
+  const ganadores: Lado[] = [];
+  const perdedores: Lado[] = [];
+  for (const m of [...cruces].sort((x, y) => x.orden - y.orden)) {
+    const r = resultadoPartido(m);
+    const a: Lado = { id: m.equipo_a_id!, puntos: r.puntosA, sets: r.setsA, orden: m.orden };
+    const b: Lado = { id: m.equipo_b_id!, puntos: r.puntosB, sets: r.setsB, orden: m.orden };
+    const ganaA = r.ganador === "a";
+    ganadores.push(ganaA ? a : b);
+    perdedores.push(ganaA ? b : a);
+  }
+  const mejor = (x: Lado, y: Lado) => y.puntos - x.puntos || y.sets - x.sets || x.orden - y.orden;
+  ganadores.sort(mejor);
+  perdedores.sort(mejor);
+  const cupo = cupoSiguienteConsolacion(cruces.length);
+  if (cupo < 2) return [];
+  return [...ganadores, ...perdedores].slice(0, cupo).map((l) => l.id);
+}
+
+/**
+ * Quién va en cada partido de consolación después de los cruces, según los resultados que hay:
+ * semifinales (o final directa) desde la siembra y final desde los ganadores de semifinal.
+ * Lugar sin definir = `null`.
+ */
+export function equiposConsolacion(
+  todos: Pick<Encuentro, "fase" | "orden" | "equipo_a_id" | "equipo_b_id" | "sets" | "estado" | "ganador_id">[],
+): { fase: FaseEncuentro; orden: number; a: string | null; b: string | null }[] {
+  const cruces = todos.filter((m) => m.fase === "consolacion");
+  const semis = todos.filter((m) => m.fase === "consolacion_semifinal").sort((x, y) => x.orden - y.orden);
+  const siembra = sembrarConsolacion(cruces);
+  const cupo = cupoSiguienteConsolacion(cruces.length);
+  const s = (n: number) => siembra?.[n - 1] ?? null;
+  const salida: { fase: FaseEncuentro; orden: number; a: string | null; b: string | null }[] = [];
+  if (cupo === 4) {
+    salida.push({ fase: "consolacion_semifinal", orden: 0, a: s(1), b: s(4) });
+    salida.push({ fase: "consolacion_semifinal", orden: 1, a: s(2), b: s(3) });
+    const ganador = (m?: (typeof semis)[number]) =>
+      m && (m.estado === "finalizado" || m.estado === "wo") ? m.ganador_id : null;
+    salida.push({ fase: "consolacion_final", orden: 0, a: ganador(semis[0]), b: ganador(semis[1]) });
+  } else if (cupo === 2) {
+    salida.push({ fase: "consolacion_final", orden: 0, a: s(1), b: s(2) });
+  }
+  return salida;
 }

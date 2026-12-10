@@ -64,7 +64,12 @@ import {
   categoriaInicial,
   destinoEnLlave,
   validarSets,
+  crucesConsolacion,
   crucesEliminatoria,
+  equiposConsolacion,
+  esConsolacion,
+  esLlavePrincipal,
+  rondasConsolacion,
   faseEliminatoria,
   fechaColombia,
   leerOrigen,
@@ -3096,9 +3101,25 @@ async function avanzarLlave(e: Encuentro): Promise<string | null> {
     [perdedorId, destino.perdedor],
   ] as const) {
     if (!d) continue;
-    const siguiente = todos.find((m) => m.fase === d.fase && m.orden === d.orden);
+    // Si el organizador intercambió equipos en la ronda siguiente, se respeta: el equipo que ya
+    // está en esa ronda no se duplica, y si este partido cambió de ganador, el nuevo ocupa el
+    // lugar donde quedó el anterior (aunque no sea su casilla original de la llave).
+    const otro: string | null = quien === e.ganador_id ? perdedorId : e.ganador_id;
+    const enFase = (id: string | null) =>
+      !!id && todos.some((m) => m.fase === d.fase && (m.equipo_a_id === id || m.equipo_b_id === id));
+    if (enFase(quien)) continue;
+    const dondeOtro: Encuentro | undefined = otro
+      ? todos.find((m) => m.fase === d.fase && (m.equipo_a_id === otro || m.equipo_b_id === otro))
+      : undefined;
+    const siguiente = dondeOtro ?? todos.find((m) => m.fase === d.fase && m.orden === d.orden);
     if (!siguiente) continue;
-    const columna = d.lado === "a" ? "equipo_a_id" : "equipo_b_id";
+    const columna = dondeOtro
+      ? dondeOtro.equipo_a_id === otro
+        ? "equipo_a_id"
+        : "equipo_b_id"
+      : d.lado === "a"
+        ? "equipo_a_id"
+        : "equipo_b_id";
     if (siguiente[columna] === quien) continue;
     if (siguiente.estado !== "programado") {
       return "El partido siguiente de la llave ya empezó: corrige primero ese resultado.";
@@ -3224,7 +3245,7 @@ export async function generarEliminatorias(
   const todos = await encuentrosDeCategoria(torneoId, categoriaId);
   const deGrupos = todos.filter((e) => e.fase === "grupos");
   if (deGrupos.length === 0) return { success: false, error: "Primero genera la fase de grupos." };
-  if (todos.some((e) => e.fase !== "grupos")) {
+  if (todos.some((e) => esLlavePrincipal(e.fase))) {
     return { success: false, error: "Las eliminatorias ya fueron generadas." };
   }
   const pendientes = deGrupos.filter((e) => e.estado !== "finalizado" && e.estado !== "wo").length;
@@ -3282,7 +3303,7 @@ export async function armarLlaveAnticipada(
   const todos = await encuentrosDeCategoria(torneoId, categoriaId);
   const deGrupos = todos.filter((e) => e.fase === "grupos");
   if (deGrupos.length === 0) return { success: false, error: "Primero genera la fase de grupos." };
-  if (todos.some((e) => e.fase !== "grupos")) {
+  if (todos.some((e) => esLlavePrincipal(e.fase))) {
     return { success: false, error: "La llave ya está armada." };
   }
   const grupos = [...new Set(deGrupos.map((e) => e.grupo ?? ""))].sort();
@@ -3336,7 +3357,8 @@ export async function armarLlaveAnticipada(
  */
 async function completarLlaveDesdeGrupos(torneo: Torneo, categoriaId: string | null): Promise<void> {
   const todos = await encuentrosDeCategoria(torneo.id, categoriaId);
-  const conOrigen = todos.filter((m) => m.fase !== "grupos" && (m.origen_a || m.origen_b));
+  // La consolación guarda texto en `origen_*` («Mejor perdedor»): no sale de las posiciones.
+  const conOrigen = todos.filter((m) => esLlavePrincipal(m.fase) && (m.origen_a || m.origen_b));
   if (conOrigen.length === 0) return;
 
   const reglas = leerReglas(torneo.reglas);
@@ -3376,6 +3398,164 @@ async function completarLlaveDesdeGrupos(torneo: Torneo, categoriaId: string | n
     await svc.from("encuentros").update(cambios).eq("id", m.id);
     if (directo) await avanzarLlave({ ...m, ...cambios } as Encuentro);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Torneo consolación (zona naranja): cruces, mejor perdedor, semifinales y final
+// ---------------------------------------------------------------------------
+/**
+ * Arma la llave de consolación con la zona naranja de cada grupo (Configuración → Tabla →
+ * «Torneo consolación», posiciones desde/hasta). Requiere los grupos terminados y DOS grupos.
+ * Los cruces quedan sin hora: se programan como cualquier partido. Semifinales y final se
+ * llenan solas al cargar los resultados (ganadores por puntos y mejor perdedor).
+ */
+export async function generarConsolacion(
+  torneoId: string,
+  categoriaId: string | null,
+): Promise<ActionResult<{ partidos: number }>> {
+  const acceso = await accesoTorneos();
+  if (!acceso.ok) return { success: false, error: acceso.error };
+  const torneo = await torneoDelUsuario(torneoId, acceso.membership);
+  if (!torneo) return { success: false, error: "Torneo no encontrado" };
+
+  const reglas = leerReglas(torneo.reglas);
+  const zona = reglas.tabla.consolacion;
+  if (!zona?.activo) {
+    return { success: false, error: "Activa primero el torneo consolación en Configuración → Tabla." };
+  }
+  const todos = await encuentrosDeCategoria(torneoId, categoriaId);
+  if (todos.some((e) => esConsolacion(e.fase))) {
+    return { success: false, error: "La consolación ya está armada. Para cambiarla, primero «Deshacer consolación»." };
+  }
+  const deGrupos = todos.filter((e) => e.fase === "grupos");
+  if (deGrupos.length === 0) return { success: false, error: "Primero genera la fase de grupos." };
+  const pendientes = deGrupos.filter((e) => e.estado !== "finalizado" && e.estado !== "wo").length;
+  if (pendientes > 0) {
+    return { success: false, error: `Faltan ${pendientes} partido(s) de grupos por terminar.` };
+  }
+  const grupos = [...new Set(deGrupos.map((e) => e.grupo ?? ""))].sort();
+  if (grupos.length !== 2) {
+    return { success: false, error: `La consolación automática es para 2 grupos (hay ${grupos.length}).` };
+  }
+  const k = zona.hasta - zona.desde + 1;
+  if (k < 1 || k > 4) {
+    return { success: false, error: "La zona de consolación debe tener entre 1 y 4 posiciones por grupo." };
+  }
+
+  const fuera = await idsFueraDeJuego(torneo.id);
+  const zonaDe = (g: string) => {
+    const partidos = deGrupos.filter((e) => (e.grupo ?? "") === g);
+    const ids = ([...new Set(partidos.flatMap((e) => [e.equipo_a_id, e.equipo_b_id]).filter(Boolean))] as string[]).filter(
+      (id) => !fuera.has(id),
+    );
+    return calcularTabla(ids, partidos, reglas.tabla)
+      .slice(zona.desde - 1, zona.hasta)
+      .map((f) => f.equipoId);
+  };
+  const [zonaA, zonaB] = grupos.map(zonaDe);
+  if (zonaA.length !== k || zonaB.length !== k) {
+    return {
+      success: false,
+      error: `Cada grupo debe tener equipos en las posiciones ${zona.desde} a ${zona.hasta}.`,
+    };
+  }
+
+  const base = {
+    tenant_id: torneo.tenant_id,
+    torneo_id: torneo.id,
+    categoria_id: categoriaId,
+    grupo: null,
+    ronda: 1,
+    cancha: null,
+    programado_at: null,
+    estado: "programado" as const,
+    sets: [] as [number, number][],
+    ganador_id: null,
+    sala_marcador: null,
+  };
+  const cruces = crucesConsolacion(zonaA, zonaB);
+  const filas: FilaEncuentro[] = [
+    ...cruces.map(([a, b], i) => ({
+      ...base,
+      fase: "consolacion" as const,
+      orden: i,
+      equipo_a_id: a,
+      equipo_b_id: b,
+      origen_a: null,
+      origen_b: null,
+    })),
+    ...rondasConsolacion(cruces.length).map((r) => ({
+      ...base,
+      fase: r.fase,
+      orden: r.orden,
+      equipo_a_id: null,
+      equipo_b_id: null,
+      origen_a: r.origen_a,
+      origen_b: r.origen_b,
+    })),
+  ];
+  const svc = createServiceRoleClient();
+  const { error } = await svc.from("encuentros").insert(filas);
+  if (error) {
+    return {
+      success: false,
+      error: /fase_check/.test(error.message)
+        ? "Falta actualizar la base de datos para la consolación. Avísale al administrador de la plataforma."
+        : error.message,
+    };
+  }
+  await avisarPartidosNuevos(torneo, `${zona.nombre?.trim() || "Torneo consolación"} armado`);
+  revalidarTorneo(torneo);
+  return { success: true, data: { partidos: filas.length } };
+}
+
+/** Borra la llave de consolación mientras ninguno de sus partidos haya empezado. */
+export async function deshacerConsolacion(torneoId: string, categoriaId: string | null): Promise<ActionResult> {
+  const acceso = await accesoTorneos();
+  if (!acceso.ok) return { success: false, error: acceso.error };
+  const torneo = await torneoDelUsuario(torneoId, acceso.membership);
+  if (!torneo) return { success: false, error: "Torneo no encontrado" };
+  const todos = (await encuentrosDeCategoria(torneoId, categoriaId)).filter((e) => esConsolacion(e.fase));
+  if (todos.length === 0) return { success: false, error: "No hay consolación armada." };
+  if (todos.some((e) => e.estado !== "programado" || e.sets.length > 0 || e.sala_marcador)) {
+    return { success: false, error: "Ya empezó un partido de consolación: no se puede deshacer." };
+  }
+  const svc = createServiceRoleClient();
+  const { error } = await svc.from("encuentros").delete().in("id", todos.map((e) => e.id));
+  if (error) return { success: false, error: error.message };
+  revalidarTorneo(torneo);
+  return { success: true, data: undefined };
+}
+
+/**
+ * Llena (o vacía) semifinales y final de consolación según los resultados. Solo cambia partidos
+ * que no han empezado; si uno ya empezó y su cruce cambiaría, devuelve el error.
+ */
+async function actualizarConsolacion(torneoId: string, categoriaId: string | null): Promise<string | null> {
+  const todos = (await encuentrosDeCategoria(torneoId, categoriaId)).filter((e) => esConsolacion(e.fase));
+  const svc = createServiceRoleClient();
+  for (const d of equiposConsolacion(todos)) {
+    const m = todos.find((x) => x.fase === d.fase && x.orden === d.orden);
+    if (!m || (m.equipo_a_id === d.a && m.equipo_b_id === d.b)) continue;
+    if (m.estado !== "programado" || m.sets.length > 0) {
+      return "El partido siguiente de la consolación ya empezó: corrige primero ese resultado.";
+    }
+    await svc.from("encuentros").update({ equipo_a_id: d.a, equipo_b_id: d.b }).eq("id", m.id);
+  }
+  return null;
+}
+
+/** ¿Cambiar este resultado movería a alguien en un partido de consolación que ya empezó? */
+async function consolacionBloqueada(e: Encuentro, actualizado: Encuentro): Promise<boolean> {
+  const todos = (await encuentrosDeCategoria(e.torneo_id, e.categoria_id)).filter((m) => esConsolacion(m.fase));
+  const simulados = todos.map((m) => (m.id === e.id ? actualizado : m));
+  const antes = equiposConsolacion(todos);
+  const despues = equiposConsolacion(simulados);
+  return despues.some((d, i) => {
+    const m = todos.find((x) => x.fase === d.fase && x.orden === d.orden);
+    const cambia = d.a !== antes[i]?.a || d.b !== antes[i]?.b;
+    return !!m && cambia && (m.estado !== "programado" || m.sets.length > 0);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -3731,6 +3911,54 @@ export async function editarHorarioEncuentro(
     );
   }
   return { success: true, data: { aviso } };
+}
+
+/**
+ * Cambia el cruce de la llave a mano: intercambia un equipo de este partido con uno de otro partido
+ * de la MISMA fase (p. ej. semifinales). Ninguno de los dos puede haber empezado. Lo que avance
+ * después respeta el cambio (ver `avanzarLlave`).
+ */
+export async function intercambiarEquipos(
+  encuentroId: string,
+  lado: "a" | "b",
+  otroId: string,
+  otroLado: "a" | "b",
+): Promise<ActionResult> {
+  const acceso = await accesoTorneos();
+  if (!acceso.ok) return { success: false, error: acceso.error };
+  if (encuentroId === otroId) return { success: false, error: "Elige un equipo de otro partido." };
+  const svc = createServiceRoleClient();
+  const { data } = await svc.from("encuentros").select("*").in("id", [encuentroId, otroId]);
+  const filas = (data as Encuentro[]) ?? [];
+  const e = filas.find((m) => m.id === encuentroId);
+  const o = filas.find((m) => m.id === otroId);
+  if (!e || !o) return { success: false, error: "Partido no encontrado" };
+  const torneo = await torneoDelUsuario(e.torneo_id, acceso.membership);
+  if (!torneo || o.torneo_id !== e.torneo_id) return { success: false, error: "No autorizado" };
+  if (esConsolacion(e.fase)) {
+    return { success: false, error: "En la consolación los cruces salen de los puntos: no se cambian a mano." };
+  }
+  if (e.fase === "grupos" || e.fase !== o.fase || e.categoria_id !== o.categoria_id) {
+    return { success: false, error: "Solo se intercambian equipos entre partidos de la misma ronda de la llave." };
+  }
+  const empezado = (m: Encuentro) => m.estado !== "programado" || m.sets.length > 0 || !!m.sala_marcador;
+  if (empezado(e) || empezado(o)) {
+    return { success: false, error: "Uno de los dos partidos ya empezó o tiene el marcador abierto." };
+  }
+  const col = (l: "a" | "b") => (l === "a" ? "equipo_a_id" : "equipo_b_id") as "equipo_a_id" | "equipo_b_id";
+  const x = e[col(lado)];
+  const y = o[col(otroLado)];
+  if (!x || !y) return { success: false, error: "Los dos lugares deben tener equipo." };
+
+  const r1 = await svc.from("encuentros").update({ [col(lado)]: y }).eq("id", e.id);
+  if (r1.error) return { success: false, error: r1.error.message };
+  const r2 = await svc.from("encuentros").update({ [col(otroLado)]: x }).eq("id", o.id);
+  if (r2.error) {
+    await svc.from("encuentros").update({ [col(lado)]: x }).eq("id", e.id);
+    return { success: false, error: r2.error.message };
+  }
+  revalidarTorneo(torneo);
+  return { success: true, data: undefined };
 }
 
 /**
@@ -4098,10 +4326,18 @@ export async function guardarResultado(
 
   // En la llave no se puede cambiar un ganador si el siguiente partido ya empezó.
   const actualizado = { ...e, ...cambios } as Encuentro;
+  // Consolación: los puntos de los cruces deciden la siembra, así que cualquier cambio cuenta.
+  if (esConsolacion(e.fase) && (await consolacionBloqueada(e, actualizado))) {
+    return { success: false, error: "El partido siguiente de la consolación ya empezó: corrige primero ese resultado." };
+  }
   if (e.fase !== "grupos" && e.ganador_id && e.ganador_id !== actualizado.ganador_id) {
     const destino = destinoEnLlave(e.fase, e.orden).ganador;
     const todos = await encuentrosDeCategoria(e.torneo_id, e.categoria_id);
-    const sig = destino && todos.find((m) => m.fase === destino.fase && m.orden === destino.orden);
+    // Donde esté hoy el ganador anterior (puede haberse movido con «Intercambiar equipos»).
+    const sig =
+      destino &&
+      (todos.find((m) => m.fase === destino.fase && (m.equipo_a_id === e.ganador_id || m.equipo_b_id === e.ganador_id)) ??
+        todos.find((m) => m.fase === destino.fase && m.orden === destino.orden));
     if (sig && sig.estado !== "programado") {
       return { success: false, error: "El partido siguiente de la llave ya empezó: corrige primero ese resultado." };
     }
@@ -4131,14 +4367,17 @@ export async function guardarResultado(
       [e.ganador_id, destino.ganador],
       [perdedorAntes, destino.perdedor],
     ] as const) {
-      const sig = d && todos.find((m) => m.fase === d.fase && m.orden === d.orden);
+      // Se busca al equipo en la ronda siguiente (puede no estar en su casilla original).
+      const sig = d && todos.find((m) => m.fase === d.fase && (m.equipo_a_id === quien || m.equipo_b_id === quien));
       if (!d || !sig) continue;
-      const columna = d.lado === "a" ? "equipo_a_id" : "equipo_b_id";
-      if (sig[columna] === quien) await svc.from("encuentros").update({ [columna]: null }).eq("id", sig.id);
+      const columna = sig.equipo_a_id === quien ? "equipo_a_id" : "equipo_b_id";
+      await svc.from("encuentros").update({ [columna]: null }).eq("id", sig.id);
     }
   }
 
-  const errAvance = await avanzarLlave(actualizado);
+  const errAvance = esConsolacion(e.fase)
+    ? await actualizarConsolacion(e.torneo_id, e.categoria_id)
+    : await avanzarLlave(actualizado);
   if (errAvance) return { success: false, error: errAvance };
   // Llave anticipada: al cerrarse (o reabrirse) un grupo se llenan sus lugares.
   if (e.fase === "grupos") await completarLlaveDesdeGrupos(torneo, e.categoria_id);

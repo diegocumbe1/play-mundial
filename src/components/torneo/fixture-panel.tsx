@@ -22,7 +22,10 @@ import {
   abrirMarcador,
   agregarEquipoAGrupo,
   armarLlaveAnticipada,
+  deshacerConsolacion,
   editarHorarioEncuentro,
+  generarConsolacion,
+  intercambiarEquipos,
   generarEliminatorias,
   programarPartidos,
   generarFixture,
@@ -62,6 +65,8 @@ import {
 import {
   armarGrupos,
   categoriaInicial,
+  esConsolacion,
+  esLlavePrincipal,
   etiquetaLugar,
   labelFase,
   todosContraTodos,
@@ -243,6 +248,7 @@ export function FixturePanel({
             }
             encuentros={encuentros.filter((e) => e.categoria_id === c.id)}
             clasificanPorDefecto={reglas.tabla.clasifican}
+            consolacion={reglas.tabla.consolacion?.activo ? reglas.tabla.consolacion : null}
             calendario={reglas.calendario}
             nombresCanchas={reglas.juego.nombres_canchas}
             conflictos={conflictos.filter((x) => x.encuentro.categoria_id === c.id)}
@@ -457,6 +463,7 @@ function ControlCategoria({
   confirmados,
   encuentros,
   clasificanPorDefecto,
+  consolacion,
   calendario,
   conflictos,
   nombreEquipo,
@@ -471,6 +478,8 @@ function ControlCategoria({
   encuentros: Encuentro[];
   /** Regla del torneo: cuántos pasan por grupo. */
   clasificanPorDefecto: number;
+  /** Zona de consolación de la tabla (si está activa): permite armar su llave aparte. */
+  consolacion: ReglasTorneo["tabla"]["consolacion"] | null;
   calendario: ReglasTorneo["calendario"];
   /** Partidos programados que chocan con las restricciones de horario de un equipo. */
   conflictos: { encuentro: Encuentro; motivo: string }[];
@@ -488,7 +497,10 @@ function ControlCategoria({
   const [clasifican, setClasifican] = useState(String(clasificanPorDefecto));
 
   const deGrupos = encuentros.filter((e) => e.fase === "grupos");
-  const hayLlave = encuentros.some((e) => e.fase !== "grupos");
+  const hayLlave = encuentros.some((e) => esLlavePrincipal(e.fase));
+  const deConsolacion = encuentros.filter((e) => esConsolacion(e.fase));
+  const consolacionEmpezada = deConsolacion.some((e) => e.estado !== "programado" || e.sets.length > 0 || !!e.sala_marcador);
+  const nombreConsolacion = consolacion?.nombre?.trim() || "Torneo consolación";
   const jugados = encuentros.filter((e) => e.estado === "finalizado" || e.estado === "wo").length;
   const conResultados = encuentros.some(
     (e) => e.estado === "en_vivo" || (e.estado === "finalizado" && e.sets.length > 0),
@@ -537,6 +549,25 @@ function ControlCategoria({
       const r = await armarLlaveAnticipada(torneo.id, categoriaId);
       if (!r.success) return void toast.error(r.error);
       toast.success(`Llave de ${nombre} armada: ${r.data.partidos} partidos`);
+      router.refresh();
+    });
+  }
+
+  function armarConsolacion() {
+    startTransition(async () => {
+      const r = await generarConsolacion(torneo.id, categoriaId);
+      if (!r.success) return void toast.error(r.error);
+      toast.success(`${nombreConsolacion} armado: ${r.data.partidos} partidos. Ahora prográmalos.`);
+      router.refresh();
+    });
+  }
+
+  function quitarConsolacion() {
+    if (!confirm(`¿Deshacer ${nombreConsolacion}? Se borran sus partidos (ninguno ha empezado).`)) return;
+    startTransition(async () => {
+      const r = await deshacerConsolacion(torneo.id, categoriaId);
+      if (!r.success) return void toast.error(r.error);
+      toast.success(`${nombreConsolacion} deshecho`);
       router.refresh();
     });
   }
@@ -646,6 +677,42 @@ function ControlCategoria({
               Llave armada: los lugares «?» se llenan solos al terminar cada grupo y los ganadores
               avanzan solos al cargar cada resultado.
             </p>
+          )}
+          {consolacion && deGrupos.length > 0 && (
+            <div className="flex flex-col gap-2 rounded-xl border border-orange-500/40 bg-orange-500/5 p-3">
+              <p className="text-sm font-semibold">{nombreConsolacion}</p>
+              {deConsolacion.length === 0 ? (
+                <>
+                  <p className="text-muted-foreground text-xs">
+                    Con las posiciones {consolacion.desde} a {consolacion.hasta} de cada grupo (en naranja). Se
+                    cruzan entre grupos; los ganadores y, si hace falta, el mejor perdedor (más puntos hechos)
+                    pasan a semifinales, y luego la final. Las posiciones se cambian en Configuración → Tabla.
+                    {pendientesGrupos > 0 && ` Se arma cuando terminen los grupos (faltan ${pendientesGrupos}).`}
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="self-start"
+                    onClick={armarConsolacion}
+                    disabled={pending || pendientesGrupos > 0}
+                  >
+                    <GitFork className="size-3.5" /> Armar {nombreConsolacion.toLowerCase()}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <p className="text-muted-foreground text-xs">
+                    Armado: {deConsolacion.length} partidos. Prográmalos con «Programar partidos» o tocando cada
+                    uno. Semifinales y final se llenan solas al cargar los resultados.
+                  </p>
+                  {!consolacionEmpezada && (
+                    <Button size="sm" variant="ghost" className="self-start" onClick={quitarConsolacion} disabled={pending}>
+                      Deshacer {nombreConsolacion.toLowerCase()}
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
           )}
           {conflictos.length > 0 && (
             <div className="flex flex-col gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
@@ -1018,6 +1085,7 @@ function ResultadoModal({
         </DialogHeader>
 
         {horario}
+        <CambiarCruce key={`c-${encuentro.id}`} encuentro={encuentro} partidos={partidos} nombre={nombre} />
         <ArbitrajeCasilla
           key={encuentro.id}
           encuentroId={encuentro.id}
@@ -1380,6 +1448,95 @@ function HorarioPartido({
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * Cambiar el cruce de la llave a mano: intercambia un equipo de este partido con uno de otro
+ * partido de la misma ronda (p. ej. semifinales). Solo si ninguno de los dos ha empezado.
+ */
+function CambiarCruce({
+  encuentro,
+  partidos,
+  nombre,
+}: {
+  encuentro: EncuentroPublico;
+  partidos: Encuentro[];
+  nombre: (id: string | null) => string;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [abierto, setAbierto] = useState(false);
+  const [eleccion, setEleccion] = useState("");
+  const libre = (m: Pick<Encuentro, "estado" | "sets" | "sala_marcador" | "equipo_a_id" | "equipo_b_id">) =>
+    m.estado === "programado" && m.sets.length === 0 && !m.sala_marcador && !!m.equipo_a_id && !!m.equipo_b_id;
+  if (!esLlavePrincipal(encuentro.fase) || !libre(encuentro)) return null;
+  const otros = partidos.filter(
+    (m) => m.id !== encuentro.id && m.fase === encuentro.fase && m.categoria_id === encuentro.categoria_id && libre(m),
+  );
+  if (otros.length === 0) return null;
+  const opciones = (["a", "b"] as const).flatMap((lado) => {
+    const mio = lado === "a" ? encuentro.equipo_a_id : encuentro.equipo_b_id;
+    return otros.flatMap((o) =>
+      (["a", "b"] as const).map((otroLado) => {
+        const suyo = otroLado === "a" ? o.equipo_a_id : o.equipo_b_id;
+        const rival = otroLado === "a" ? o.equipo_b_id : o.equipo_a_id;
+        const queda = lado === "a" ? [suyo, encuentro.equipo_b_id] : [encuentro.equipo_a_id, suyo];
+        return {
+          valor: `${lado}|${o.id}|${otroLado}`,
+          texto: `${nombre(mio)} ⇄ ${nombre(suyo)} → quedan ${nombre(queda[0])} vs ${nombre(queda[1])} y ${nombre(mio)} vs ${nombre(rival)}`,
+        };
+      }),
+    );
+  });
+
+  function aplicar() {
+    const [lado, otroId, otroLado] = eleccion.split("|") as ["a" | "b", string, "a" | "b"];
+    startTransition(async () => {
+      const r = await intercambiarEquipos(encuentro.id, lado, otroId, otroLado);
+      if (!r.success) return void toast.error(r.error);
+      toast.success("Cruce cambiado");
+      setEleccion("");
+      setAbierto(false);
+      router.refresh();
+    });
+  }
+
+  if (!abierto) {
+    return (
+      <Button size="sm" variant="ghost" className="self-start" onClick={() => setAbierto(true)}>
+        <GitFork className="size-3.5" /> Cambiar cruce
+      </Button>
+    );
+  }
+  return (
+    <div className="bg-muted/40 flex flex-col gap-2 rounded-xl p-3">
+      <p className="text-muted-foreground text-xs">
+        <b>Cambiar cruce</b>: intercambia un equipo de este partido con uno de otro partido de la misma ronda.
+        Solo mientras ninguno de los dos haya empezado. Los horarios no cambian.
+      </p>
+      <select
+        value={eleccion}
+        onChange={(e) => setEleccion(e.target.value)}
+        className="border-input bg-background h-9 w-full min-w-0 rounded-md border px-2 text-sm"
+        aria-label="Equipos a intercambiar"
+      >
+        <option value="">Elige el cambio…</option>
+        {opciones.map((o) => (
+          <option key={o.valor} value={o.valor}>
+            {o.texto}
+          </option>
+        ))}
+      </select>
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={() => setAbierto(false)} disabled={pending}>
+          Cancelar
+        </Button>
+        <Button size="sm" variant="outline" disabled={pending || !eleccion} onClick={aplicar}>
+          Intercambiar equipos
+        </Button>
+      </div>
     </div>
   );
 }

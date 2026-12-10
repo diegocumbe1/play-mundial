@@ -6,6 +6,8 @@ import { Medal, Radio } from "lucide-react";
 
 import {
   calcularTabla,
+  esConsolacion,
+  esLlavePrincipal,
   etiquetaLugar,
   fechaColombia,
   labelFase,
@@ -100,8 +102,10 @@ export function FixtureVista({
   const enVivo = lista.filter((e) => e.estado === "en_vivo");
   const grupos = [...new Set(lista.filter((e) => e.fase === "grupos").map((e) => e.grupo ?? ""))].sort();
   const fasesElim = ORDEN_FASES.filter(
-    (f) => f !== "grupos" && lista.some((e) => e.fase === f),
+    (f) => esLlavePrincipal(f) && lista.some((e) => e.fase === f),
   );
+  const fasesConsolacion = ORDEN_FASES.filter((f) => esConsolacion(f) && lista.some((e) => e.fase === f));
+  const nombreConsolacion = tablaReglas.consolacion?.nombre?.trim() || "Torneo consolación";
   const final = lista.find((e) => e.fase === "final");
   const tercero = lista.find((e) => e.fase === "tercer_puesto");
   const pendientes = lista.filter((e) => e.estado === "programado" && e.equipo_a_id && e.equipo_b_id);
@@ -241,7 +245,13 @@ export function FixtureVista({
                 <b>{consolacion.nombre?.trim() || "Torneo consolación"}</b>
                 <span className="text-muted-foreground">
                   {" "}
-                  · {consolacion.desde === consolacion.hasta ? `posición ${consolacion.desde}` : `posiciones ${consolacion.desde} y ${consolacion.hasta}`} de
+                  ·{" "}
+                  {consolacion.desde === consolacion.hasta
+                    ? `posición ${consolacion.desde}`
+                    : consolacion.hasta - consolacion.desde === 1
+                      ? `posiciones ${consolacion.desde} y ${consolacion.hasta}`
+                      : `posiciones ${consolacion.desde} a ${consolacion.hasta}`}{" "}
+                  de
                   cada grupo (en naranja).
                 </span>
                 <br />
@@ -312,7 +322,7 @@ export function FixtureVista({
               </div>
             ))}
           </div>
-          {lista.some((e) => e.fase !== "grupos" && (!e.equipo_a_id || !e.equipo_b_id) && e.estado !== "wo") && (
+          {lista.some((e) => esLlavePrincipal(e.fase) && (!e.equipo_a_id || !e.equipo_b_id) && e.estado !== "wo") && (
             <p className="text-muted-foreground mt-1 flex items-center gap-1.5 text-xs">
               <span className="border-muted-foreground/40 inline-flex size-4 items-center justify-center rounded-full border border-dashed text-[10px] font-bold">
                 ?
@@ -320,6 +330,39 @@ export function FixtureVista({
               Lugar por definir: se llena solo cuando termina el grupo o el partido del que sale.
             </p>
           )}
+        </section>
+      )}
+
+      {fasesConsolacion.length > 0 && (
+        <section>
+          <Titulo>{nombreConsolacion}</Titulo>
+          <div className="flex gap-3 overflow-x-auto pb-2">
+            {fasesConsolacion.map((f) => (
+              <div key={f} className="flex w-60 shrink-0 flex-col gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-orange-500">
+                  {labelFase(f).replace("Consolación · ", "")}
+                </p>
+                {lista
+                  .filter((e) => e.fase === f)
+                  .map((e) => (
+                    <TarjetaPartido
+                      key={e.id}
+                      e={e}
+                      nombre={nombre}
+                      onEditar={onEditar}
+                      canchas={nombresCanchas}
+                      primeraFase="consolacion"
+                    />
+                  ))}
+              </div>
+            ))}
+          </div>
+          <p className="text-muted-foreground mt-1 text-xs">
+            {lista.some((e) => e.fase === "consolacion_semifinal" && /perdedor/i.test(e.origen_b ?? ""))
+              ? "Pasan a semifinales los ganadores de los cruces y el mejor perdedor (el que más puntos hizo en su partido). El ganador con más puntos enfrenta al mejor perdedor. "
+              : "Los ganadores avanzan solos al cargar cada resultado. "}
+            Es aparte: no afecta posiciones ni eliminatorias.
+          </p>
         </section>
       )}
 

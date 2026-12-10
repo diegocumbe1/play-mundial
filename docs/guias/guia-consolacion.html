@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Guía del torneo consolación · Play Mundial</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+  :root { --bg:#070a14; --panel:#0f1524; --line:#1e2740; --text:#f5f8ff; --muted:rgba(245,248,255,.62); --cian:#3dd9ec; --oro:#f5c518; --rojo:#f87171; --verde:#34d399; }
+  * { box-sizing:border-box; }
+  html { background:var(--bg); }
+  body { margin:0 auto; max-width:720px; padding:20px 16px 48px; color:var(--text); font:16px/1.55 "Inter",system-ui,-apple-system,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  header { padding:18px 0 8px; }
+  .marca { font:400 15px "Bebas Neue",Impact,sans-serif; letter-spacing:.22em; color:var(--cian); }
+  h1 { font:400 44px/1 "Bebas Neue",Impact,sans-serif; letter-spacing:.04em; margin:6px 0 4px; }
+  h1 span { color:var(--oro); }
+  .sub { color:var(--muted); margin:0; }
+  h2 { font:400 30px/1 "Bebas Neue",Impact,sans-serif; letter-spacing:.05em; margin:34px 0 4px; display:flex; align-items:center; gap:10px; }
+  h2 i { font-style:normal; background:var(--cian); color:#04060c; border-radius:10px; padding:2px 10px; font-size:22px; }
+  .lead { color:var(--muted); margin:0 0 14px; font-size:15px; }
+  ol { list-style:none; counter-reset:paso; padding:0; margin:0; display:grid; gap:10px; }
+  ol li { counter-increment:paso; position:relative; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:12px 14px 12px 56px; }
+  ol li::before { content:counter(paso); position:absolute; left:12px; top:12px; width:32px; height:32px; border-radius:50%; background:var(--oro); color:#0a0a0f; font:700 16px/32px "Inter",sans-serif; text-align:center; }
+  li b { color:#fff; }
+  .btn { display:inline-block; background:#1b243b; border:1px solid #2c3a5c; border-radius:8px; padding:1px 9px; font-weight:600; font-size:14px; white-space:nowrap; }
+  .btn.ok { background:#12372c; border-color:#1f6b53; color:#9af0d0; }
+  .aviso { border-radius:14px; padding:12px 14px; margin-top:12px; font-size:15px; }
+  .aviso.no { background:rgba(248,113,113,.1); border:1px solid rgba(248,113,113,.4); }
+  .aviso.si { background:rgba(52,211,153,.08); border:1px solid rgba(52,211,153,.35); }
+  .aviso > b:first-child { display:block; margin-bottom:2px; }
+  table { width:100%; border-collapse:collapse; font-size:15px; }
+  td { padding:9px 4px; border-top:1px solid var(--line); vertical-align:top; }
+  td:first-child { color:var(--oro); font-weight:600; width:42%; }
+  footer { margin-top:36px; padding-top:14px; border-top:1px solid var(--line); text-align:center; font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); }
+  footer b { color:var(--cian); }
+  @media print { html,body { background:#070a14; } h2 { break-after:avoid; } ol li { break-inside:avoid; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="marca">LYNKO · PLAY MUNDIAL</div>
+  <h1>Torneo <span>consolación</span></h1>
+  <p class="sub">Guía para el organizador. Los equipos en naranja de la tabla juegan una llave aparte: <b>cruces entre grupos, semifinales y final</b>. No cambia las posiciones ni las eliminatorias. Todo se hace desde el panel.</p>
+</header>
+
+<h2><i>1</i> Elige quiénes juegan</h2>
+<p class="lead">Se hace una vez, antes de que terminen los grupos.</p>
+<ol>
+  <li>Entra al torneo → <b>Configuración</b> → <b>Tabla</b> y activa <span class="btn">Torneo consolación (equipos en naranja)</span>.</li>
+  <li>Pon las posiciones: <b>Desde 5</b> y <b>Hasta 7</b> para que jueguen el 5°, el 6° y el 7° de cada grupo.</li>
+  <li>Escribe la nota que verá el público (por qué están en naranja y cómo se juega) y toca <span class="btn ok">Guardar</span>.</li>
+</ol>
+<div class="aviso si"><b>En la tabla</b>Los equipos de esas posiciones se pintan de naranja en la página pública y en el panel.</div>
+
+<h2><i>2</i> Arma la llave</h2>
+<p class="lead">Cuando terminen TODOS los partidos de grupos.</p>
+<ol>
+  <li>Ve a <b>Fixture</b>, categoría <b>5 vs 5</b>. En el recuadro naranja «Torneo consolación» toca <span class="btn ok">Armar torneo consolación</span>.</li>
+  <li>Se crean solos los <b>3 cruces</b> entre grupos: <b>5°A vs 6°B</b>, <b>5°B vs 7°A</b> y <b>6°A vs 7°B</b>. También se crean las semifinales y la final, todavía vacías.</li>
+  <li>Si te equivocaste de posiciones, toca <span class="btn">Deshacer torneo consolación</span>, corrige en Configuración y ármala otra vez. Solo se puede mientras no haya empezado ningún partido de consolación.</li>
+</ol>
+
+<h2><i>3</i> Prográmalos</h2>
+<ol>
+  <li>Los cruces quedan <b>sin hora</b>. Toca cada partido y ponle <b>fecha, hora y cancha</b>, o usa <span class="btn">Programar partidos</span> como con cualquier otro.</li>
+  <li>El marcador del juez y la TV de cada cancha los cargan igual que los demás partidos, por la hora programada.</li>
+</ol>
+
+<h2><i>4</i> Carga resultados</h2>
+<p class="lead">Acepta el resultado del juez o cárgalo a mano, como siempre.</p>
+<ol>
+  <li>Cuando terminan <b>los 3 cruces</b>, las semifinales se llenan solas:
+    <br>· <b>Semifinal 1:</b> el ganador que más puntos hizo en su partido <b>vs el mejor perdedor</b> (el perdedor que más puntos hizo).
+    <br>· <b>Semifinal 2:</b> el segundo mejor ganador vs el tercer mejor ganador.</li>
+  <li>Si hay empate en puntos, decide quien ganó más sets.</li>
+  <li>Al terminar las semifinales, los dos ganadores pasan solos a la <b>final de consolación</b>.</li>
+</ol>
+<div class="aviso no"><b>Corregir un resultado</b>Si cambias un cruce cuando la semifinal ya empezó, la app no te deja: corrige primero la semifinal (o reiníciala) y luego el cruce. Así nadie cambia de rival en pleno partido.</div>
+
+<h2><i>+</i> Cambiar un cruce de la llave</h2>
+<p class="lead">Para la llave principal (cuartos, semifinales…), cuando quieras otro cruce del que salió solo.</p>
+<ol>
+  <li>En <b>Fixture</b>, toca uno de los partidos que quieres cambiar (por ejemplo, la semifinal Sena vs Hincatec).</li>
+  <li>Toca <span class="btn">Cambiar cruce</span> y elige el cambio. Ejemplo: <b>Hincatec ⇄ Universidad Surcolombiana</b> deja <b>Sena vs Universidad Surcolombiana</b> y <b>Acero vs Hincatec</b>.</li>
+  <li>Toca <span class="btn ok">Intercambiar equipos</span>. Los horarios y canchas no cambian.</li>
+</ol>
+<div class="aviso no"><b>Solo antes de empezar</b>Los dos partidos deben estar sin jugar y sin el marcador abierto. En la consolación no se puede: allí los cruces salen de los puntos.</div>
+
+<h2>Si algo no sale</h2>
+<table>
+  <tr><td>No aparece el botón «Armar torneo consolación»</td><td>Activa el torneo consolación en Configuración → Tabla.</td></tr>
+  <tr><td>El botón está gris</td><td>Faltan partidos de grupos por terminar: el recuadro dice cuántos.</td></tr>
+  <tr><td>«Es para 2 grupos»</td><td>La llave automática funciona con dos grupos (A y B).</td></tr>
+  <tr><td>«Cada grupo debe tener equipos en las posiciones…»</td><td>Algún grupo tiene menos equipos que la posición «Hasta». Baja ese número en Configuración.</td></tr>
+  <tr><td>La semifinal no se llena</td><td>Falta un cruce por terminar. Las semifinales esperan a que terminen los 3.</td></tr>
+</table>
+
+<footer>Desarrollado por <b>Lynko</b> · Play Mundial</footer>
+</body>
+</html>

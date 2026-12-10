@@ -337,6 +337,10 @@ export interface Tenant {
   suscripcion_vence_at: string | null;
   /** Vencimiento de la suscripción de torneos, aparte de PRO (rifas). */
   suscripcion_torneos_vence_at: string | null;
+  /** Módulo Club (Lynko): interruptor del superadmin. Ver `estadoClub`. */
+  club_activo: boolean;
+  /** Fin del periodo pagado del Club; `null` = sin vencimiento. */
+  club_vence_at: string | null;
   /**
    * Cuántos torneos (sin contar demos) puede crear. `1` por defecto; `null` =
    * sin límite. Lo desbloquea el superadmin cuando el organizador paga.
@@ -810,7 +814,11 @@ export type FaseEncuentro =
   | "cuartos"
   | "semifinal"
   | "tercer_puesto"
-  | "final";
+  | "final"
+  /** Torneo consolación: cruces de la zona naranja, semifinales y final (llave aparte). */
+  | "consolacion"
+  | "consolacion_semifinal"
+  | "consolacion_final";
 
 export type EstadoEncuentro = "programado" | "en_vivo" | "finalizado" | "wo";
 
